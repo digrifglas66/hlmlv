@@ -1,0 +1,13 @@
+diff --git a/HEN_HOUSE/omega/beamnrc/tools/beam_build.mortran b/HEN_HOUSE/omega/beamnrc/tools/beam_build.mortran
+index 21ac6f1..22a8129 100644
+--- a/HEN_HOUSE/omega/beamnrc/tools/beam_build.mortran
++++ b/HEN_HOUSE/omega/beamnrc/tools/beam_build.mortran
+@@ -425,7 +425,7 @@ text='REPLACE{$SYNC_CM_LIST} WITH {SYNCCMLIST(';
+ write(10,err=:text_write_err:,fmt='(A)') $cstring(text);
+ DO i=1,num_cms[
+    IF(cmtype(i)='SYNCJAWS' | cmtype(i)='SYNCVMLC' | cmtype(i)='SYNCMLCE' |
+-      cmtype(i)='SYNCHDMLC') [
++      cmtype(i)='SYNCHDMLC' | cmtype(i)='SYNCHALC') [
+       text='      '//$cstring(cmid(i))//',';
+       write(10,err=:text_write_err:,fmt='(A)') $cstring(text);
+    ]
