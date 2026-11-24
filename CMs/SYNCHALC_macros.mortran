@@ -1,0 +1,142 @@
+%C80
+"#############################################################################"
+"                                                                             "
+"  BEAMnrc component module SYNCHALC: macros                                  "
+"                                                                             "
+"  Dual-layer, stacked, offset MLC of the type used on the Varian Halcyon     "
+"  and Ethos ring-gantry linacs.  See SYNCHALC_cm.mortran for documentation.  "
+"                                                                             "
+"  This file is intended to be used with EGSnrc/BEAMnrc, which is licensed    "
+"  under the GNU Affero General Public License v3 or later.                   "
+"                                                                             "
+"#############################################################################"
+;
+"Maximum number of leaf layers (2 for Halcyon: proximal + distal)"
+REPLACE {$MAXLAY_$SYNCHALC} WITH {2}
+;
+"Maximum number of leaf PAIRS per layer (Halcyon: 29 proximal, 28 distal)"
+REPLACE {$MAXLF_$SYNCHALC} WITH {64}
+;
+"Maximum number of control points (fields) in a sequence file"
+REPLACE {$MAXFLD_$SYNCHALC} WITH {1024}
+;
+"Numerical tolerance (cm) used when deciding whether a particle is"
+"inside or outside a leaf.  Must exceed the round-off in positions."
+REPLACE {$EPS_$SYNCHALC} WITH {1.D-9}
+;
+"A very large distance"
+REPLACE {$HUGE_$SYNCHALC} WITH {1.D30}
+;
+"-----------------------------------------------------------------------"
+" Common block for this CM.  Leaf index conventions:"
+"   L  = layer, 1 = most upstream (proximal), NLAY = most downstream"
+"   J  = leaf pair within layer, 1 = most negative y (or x if ORIENT=1)"
+"   IB = bank, 1 = NEG bank (leaf tip points to +a), 2 = POS bank"
+" Coordinates (a,b,z): a = direction of leaf travel, b = across leaves."
+" ORIENT=0: a=x, b=y.  ORIENT=1: a=y, b=x."
+"-----------------------------------------------------------------------"
+"V>ZFOC   : z of the focal point (target) to which leaf sides focus"
+"V>ZISO   : z of the plane in which projected leaf positions are given"
+"V>ZMN,ZMX: top and bottom z of each layer, ZMD = mid-plane z"
+"V>WPRJ   : leaf pitch projected to ZISO;  YOFF = projected b of the"
+"V>         lower edge of leaf 1"
+"V>GAPL   : physical interleaf air gap at layer mid-plane"
+"V>RTIP   : tip radius (cm), RTIP<=0 means flat tip focused on ZFOC"
+"V>LLEN   : physical leaf length along a, measured from tip at ZMD"
+"V>SA,SB  : leaf side planes  b = SA*(z-ZFOC) and b = SB*(z-ZFOC)"
+"V>CSA,CSB: 1/sqrt(1+SA**2) etc. used to normalise distances"
+"V>XC     : canonical a of tip circle centre (rounded tips)"
+"V>TS     : canonical tip slope, tip plane a = TS*(z-ZFOC) (flat tips)"
+"V>XBK    : canonical a of the back end of the leaf"
+"V>PRJ    : current projected leaf positions at ZISO (true coords)"
+"V>FIDX   : cumulative MU index of each field (MODE 1,2)"
+"V>FPOS   : projected leaf positions for each field (MODE 1,2)"
+"V>IOFF   : local region offset of each layer"
+"V>MODE   : 0 static, 1 dynamic (interpolated), 2 step-and-shoot"
+"V>IPOS   : 0 positions projected to ZISO (tangent to leaf tip),"
+"V>         1 positions are physical tip coordinates at ZMD"
+REPLACE {;COMIN/CM_$SYNCHALC/;} WITH {;
+COMMON/CM_$SYNCHALC/
+  ZFOC_$SYNCHALC, ZISO_$SYNCHALC, ZFRONT_$SYNCHALC, ZBACK_$SYNCHALC,
+  ZMN_$SYNCHALC, ZMX_$SYNCHALC, ZMD_$SYNCHALC, WPRJ_$SYNCHALC,
+  YOFF_$SYNCHALC, GAPL_$SYNCHALC, RTIP_$SYNCHALC, LLEN_$SYNCHALC,
+  SA_$SYNCHALC, SB_$SYNCHALC, CSA_$SYNCHALC, CSB_$SYNCHALC,
+  XC_$SYNCHALC, TS_$SYNCHALC, CTS_$SYNCHALC, XBK_$SYNCHALC,
+  PRJ_$SYNCHALC, FIDX_$SYNCHALC, FPOS_$SYNCHALC, RNDM_$SYNCHALC,
+  ICM_$SYNCHALC, IRSTART_$SYNCHALC, IREND_$SYNCHALC, NREGL_$SYNCHALC,
+  NLAY_$SYNCHALC, NL_$SYNCHALC, IOFF_$SYNCHALC, ORIENT_$SYNCHALC,
+  MODE_$SYNCHALC, IPOS_$SYNCHALC, NFLD_$SYNCHALC, IFLD_$SYNCHALC,
+  NERR_$SYNCHALC, TITLE_$SYNCHALC;
+DOUBLE PRECISION
+  ZFOC_$SYNCHALC, ZISO_$SYNCHALC, ZFRONT_$SYNCHALC, ZBACK_$SYNCHALC,
+  ZMN_$SYNCHALC($MAXLAY_$SYNCHALC), ZMX_$SYNCHALC($MAXLAY_$SYNCHALC),
+  ZMD_$SYNCHALC($MAXLAY_$SYNCHALC), WPRJ_$SYNCHALC($MAXLAY_$SYNCHALC),
+  YOFF_$SYNCHALC($MAXLAY_$SYNCHALC), GAPL_$SYNCHALC($MAXLAY_$SYNCHALC),
+  RTIP_$SYNCHALC($MAXLAY_$SYNCHALC), LLEN_$SYNCHALC($MAXLAY_$SYNCHALC),
+  SA_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC),
+  SB_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC),
+  CSA_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC),
+  CSB_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC),
+  XC_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC,2),
+  TS_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC,2),
+  CTS_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC,2),
+  XBK_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC,2),
+  PRJ_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC,2),
+  FIDX_$SYNCHALC($MAXFLD_$SYNCHALC),
+  FPOS_$SYNCHALC($MAXLAY_$SYNCHALC,$MAXLF_$SYNCHALC,2,
+                 $MAXFLD_$SYNCHALC),
+  RNDM_$SYNCHALC;
+INTEGER
+  ICM_$SYNCHALC, IRSTART_$SYNCHALC, IREND_$SYNCHALC, NREGL_$SYNCHALC,
+  NLAY_$SYNCHALC, NL_$SYNCHALC($MAXLAY_$SYNCHALC),
+  IOFF_$SYNCHALC($MAXLAY_$SYNCHALC), ORIENT_$SYNCHALC,
+  MODE_$SYNCHALC, IPOS_$SYNCHALC, NFLD_$SYNCHALC, IFLD_$SYNCHALC,
+  NERR_$SYNCHALC;
+CHARACTER*1 TITLE_$SYNCHALC(60);
+}
+;
+"Nothing needs to be added to COMIN/USER: all per-history work is done"
+"in subroutine SETCMP_$SYNCHALC, which includes the CM common itself."
+REPLACE {;COMIN/USER-$SYNCHALC/;} WITH {;}
+;
+"Called by BEAMnrc at the start of every history (SYNC-type CMs)."
+REPLACE {$SYNCHALC_SET_COMP} WITH {;
+CALL SETCMP_$SYNCHALC;
+}
+;
+"HOWNEAR hook used by BEAMnrc ({P1} is the returned distance)."
+REPLACE {$SYNCHALC_CM_HOWNEAR(#)} WITH {;
+CALL HOWNEAR_$SYNCHALC({P1});
+}
+;
+"Local region number of leaf (L,J,IB)."
+REPLACE {$LFREG_$SYNCHALC(#,#,#)} WITH {
+(1+IOFF_$SYNCHALC({P1})+2*({P2}-1)+{P3})
+}
+;
+"-----------------------------------------------------------------------"
+" Clip the ray parameter interval TLO..THI by the half-space"
+" N.P <= D, with direction dot product DN = N.U and NUM = D - N.P."
+" Sets IEMPTY = 1 if the interval becomes empty."
+"-----------------------------------------------------------------------"
+REPLACE {$CLIP_$SYNCHALC(#,#);} WITH {;
+IF({P1} > 0.D0)[ TT = {P2}/{P1}; IF(TT < THI) THI = TT; ]
+ELSEIF({P1} < 0.D0)[ TT = {P2}/{P1}; IF(TT > TLO) TLO = TT; ]
+ELSEIF({P2} < 0.D0)[ IEMPTY = 1; ]
+}
+;
+"Bisection search for the field I such that FIDX(I-1) < R <= FIDX(I)"
+"Result in {P2}, random number in {P1}."
+REPLACE {$FINDFLD_$SYNCHALC(#,#);} WITH {;
+IF({P1} <= FIDX_$SYNCHALC(1))[ {P2} = 1; ]
+ELSE[
+  BLO = 1; BHI = NFLD_$SYNCHALC;
+  WHILE (BHI - BLO > 1) [
+    BMID = (BLO + BHI)/2;
+    IF(FIDX_$SYNCHALC(BMID) >= {P1})[ BHI = BMID; ]
+    ELSE[ BLO = BMID; ]
+  ]
+  {P2} = BHI;
+]
+}
+;

@@ -1,0 +1,1018 @@
+%C80
+"#############################################################################"
+"                                                                             "
+"  BEAMnrc component module SYNCHALC                                          "
+"                                                                             "
+"  Dual-layer stacked and offset multi-leaf collimator of the type used on    "
+"  the Varian Halcyon / Ethos ring-gantry linacs, with static, dynamic and    "
+"  step-and-shoot leaf motion synchronised through BEAM_MU_INDEX.             "
+"                                                                             "
+"  This file is intended to be used with EGSnrc/BEAMnrc, which is licensed    "
+"  under the GNU Affero General Public License v3 or later.                   "
+"                                                                             "
+"#############################################################################"
+"
+"*******************************************************************************
+"
+"                             ****************     ""toc:
+"                             *              *     ""toc:
+"                             *   SYNCHALC   *     ""toc:
+"                             *              *     ""toc:
+"                             ****************     ""toc:
+"
+"                               PURPOSE
+"                               *******
+"
+"  Models a multi-leaf collimator made of NLAY (1 or 2) stacked layers of
+"  leaves that travel along a common axis (x by default).  It is designed
+"  for the Halcyon/Ethos MLC, where
+"     - the upstream (proximal) layer has 29 leaf pairs,
+"     - the downstream (distal) layer has 28 leaf pairs,
+"     - every leaf projects to 1 cm at isocentre,
+"     - the two layers are offset by half a leaf width, and
+"     - there are no jaws, so the MLC alone defines the field,
+"  but nothing in the code is specific to those numbers.
+"
+"  GEOMETRY OF ONE LEAF
+"  --------------------
+"  Coordinates: a = direction of leaf travel, b = across the leaves.
+"  ORIENT=0 gives a=x, b=y (IEC MLCX), ORIENT=1 gives a=y, b=x.
+"
+"  Each leaf is a convex solid bounded by
+"     - the top and bottom planes of its layer, z=ZMN and z=ZMX,
+"     - two side planes focused on the point (a,b,z)=(0,0,ZFOC),
+"       b = SA*(z-ZFOC) and b = SB*(z-ZFOC).  The leaf pitch projected to
+"       the plane z=ZISO is WPRJ; leaf 1 starts at projected b=YOFF.
+"       Neighbouring leaves are separated by a physical air gap GAP
+"       (measured at the layer mid-plane), centred on the pitch boundary,
+"     - a flat back end, a distance LLEN from the leaf tip, and
+"     - the leaf tip, which is either
+"          * rounded (RTIP>0): a circular arc of radius RTIP in the a-z
+"            plane, centred at the layer mid-plane.  RTIP must be at
+"            least half the leaf height so that the leaf stays convex, or
+"          * flat and focused (RTIP<=0): a plane through the focus.
+"  There is no tongue-and-groove; interleaf leakage paths are the straight
+"  focused gaps, which in the Halcyon design are blocked by the other
+"  (half-leaf offset) layer.
+"
+"  The air around the leaves is a single region.  Every leaf is its own
+"  region so that the geometry can be tracked exactly, but ECUT, PCUT,
+"  dose zone, LATCH bit and medium are input once per layer.
+"
+"  LEAF POSITIONS
+"  --------------
+"  Positions are given for leaf pairs as NEG, POS (NEG <= POS), the
+"  a-coordinates of the tips of the leaf in the negative bank and the
+"  leaf in the positive bank.  With IPOS=0 (recommended, matches the
+"  DICOM/TPS convention) they are the field edges projected to z=ZISO:
+"  for rounded tips the projected position is defined by the ray from
+"  the focus that is tangent to the tip arc (the light-field edge); for
+"  flat focused tips it is the projection of the tip plane.  With
+"  IPOS=1 they are the physical a-coordinates of the leaf tips at the
+"  layer mid-plane (no projection).
+"
+"  MOTION (MODE)
+"  -------------
+"  MODE=0  static field, positions read from the input file.
+"  MODE=1  dynamic: positions read for NFIELDS control points from a
+"          sequence file, each with a cumulative MU index (0..1).  At the
+"          start of each history a random number R (or the index passed
+"          in BEAM_MU_INDEX by another SYNC CM, a phase-space source or
+"          DOSXYZnrc sources 20/21) selects the control-point interval and
+"          leaf positions are interpolated linearly in R.
+"  MODE=2  step-and-shoot: as MODE=1 but field I (FIDX(I-1)<R<=FIDX(I))
+"          is used without interpolation.
+"  Because the CM name starts with SYNC, BEAMnrc stores the MU index of
+"  every particle in IAEA-format phase-space files automatically.
+"
+"  INPUT  (one item per line, comma separated, BEAMnrc style)
+"  -----
+"I>
+"I> 1  TITLE (60A1)
+"I>
+"I> 2  ORIENT, MODE, IPOS, NLAY (4I5)
+"I>        ORIENT = 0 leaves travel along x (default), 1 along y
+"I>        MODE   = 0 static, 1 dynamic, 2 step-and-shoot
+"I>        IPOS   = 0 positions are projected to ZISO (default),
+"I>                 1 positions are physical tip positions at mid-plane
+"I>        NLAY   = number of layers (1 or 2), default 2
+"I>
+"I> 3  ZFOC, ZISO (2F15.0)
+"I>        ZFOC = z of the focus of the leaf sides (normally the target,
+"I>               i.e. 0.0 in the usual BEAMnrc coordinate system)
+"I>        ZISO = z of the plane where projected positions are defined
+"I>               (100.0 for a 100 cm SAD machine)
+"I>
+"I>    For each layer L=1,NLAY (L=1 is the most upstream):
+"I> 4    NL, ZMN, ZTHICK (I5,2F15.0)
+"I>        NL     = number of leaf pairs in the layer
+"I>        ZMN    = z of the upstream face of the layer
+"I>        ZTHICK = leaf height along z
+"I> 5    WPRJ, YOFF, GAP, RTIP, LLEN (5F15.0)
+"I>        WPRJ = leaf pitch projected to ZISO
+"I>        YOFF = projected b-coordinate of the lower edge of leaf 1
+"I>               (default -NL*WPRJ/2, i.e. centred)
+"I>        GAP  = physical interleaf air gap at the layer mid-plane
+"I>        RTIP = tip radius (cm); <=0 gives a flat focused tip
+"I>        LLEN = physical leaf length along a (default 2*RMAX_CM)
+"I>
+"I> 6  If MODE=0: for each layer L=1,NLAY, lines of
+"I>        NEG, POS, NUM
+"I>    giving the positions of the next NUM leaf pairs (NUM defaults
+"I>    to 1), repeated until all NL pairs of the layer are defined.
+"I>    If MODE=1 or 2: the full name of the sequence file (A256).
+"I>
+"I> 7  ECUT, PCUT, DOSE_ZONE, IREGION_TO_BIT for the air (2F15.0,2I5)
+"I>
+"I>    For each layer L=1,NLAY:
+"I> 8    ECUT, PCUT, DOSE_ZONE, IREGION_TO_BIT for its leaves
+"I> 9    MEDIUM of its leaves (24A1)
+"I>
+"I>  SEQUENCE FILE (MODE=1,2)
+"I>     line 1          title
+"I>     line 2          NFIELDS
+"I>     then for each control point I=1,NFIELDS
+"I>        FIDX(I)      cumulative MU index, increasing, last one = 1
+"I>        NEG, POS, NUM lines covering all leaf pairs of layer 1,
+"I>        then layer 2, exactly as in item 6.
+"I>  Values may be separated by commas or blanks.  Blank lines and
+"I>  lines whose first non-blank character is a hash are ignored.
+"
+"*******************************************************************************
+;
+%E   "Start of subroutine HOWFAR_$SYNCHALC"
+;SUBROUTINE HOWFAR_$SYNCHALC;
+"==========================="
+"Called by the BEAMnrc HOWFAR when the particle is in this CM.  Sets USTEP"
+"and IRNEW, or calls WHERE_AM_I when the particle leaves through the front"
+"or back of the CM.  The lateral boundary is handled by BEAMnrc."
+;IMPLICIT NONE;
+;COMIN/CMs,CM_$SYNCHALC,EPCONT,STACK,EGS-IO/;
+INTEGER IRL,L,J,IB,K,JA,JB,JLO,JHI,IBEST,IEMPTY,IDIRZ;
+DOUBLE PRECISION PA,PB,PZ,UA,UB,UZ,TLO,THI,BEST,TZ,TA,TB,QA,QB,DPROJ;
+
+IRL = IR(NP) - IRSTART_$SYNCHALC + 1;
+PZ = Z(NP); UZ = W(NP);
+IF(ORIENT_$SYNCHALC = 0)[ PA=X(NP); PB=Y(NP); UA=U(NP); UB=V(NP); ]
+ELSE[ PA=Y(NP); PB=X(NP); UA=V(NP); UB=U(NP); ]
+
+"distance to the front or back plane of the CM"
+IDIRZ = 0; TZ = $HUGE_$SYNCHALC;
+IF(UZ > 0.D0)[ IDIRZ = 1; TZ = (ZBACK_$SYNCHALC - PZ)/UZ; ]
+ELSEIF(UZ < 0.D0)[ IDIRZ = -1; TZ = (ZFRONT_$SYNCHALC - PZ)/UZ; ]
+IF(IDIRZ ~= 0 & TZ <= 0.D0) TZ = 1.D-16;
+
+IF(IRL = 1)["------------------- particle in the air ---------------------"
+  BEST = USTEP; IBEST = 0;
+  IF(IDIRZ ~= 0 & TZ <= BEST)[ BEST = TZ; IBEST = -1; ]
+  DPROJ = ZISO_$SYNCHALC - ZFOC_$SYNCHALC;
+  DO L = 1, NLAY_$SYNCHALC [
+    "part of the step that lies inside the slab of this layer"
+    IF(UZ > 0.D0)[
+      TA = (ZMN_$SYNCHALC(L) - PZ)/UZ; TB = (ZMX_$SYNCHALC(L) - PZ)/UZ;
+    ]
+    ELSEIF(UZ < 0.D0)[
+      TA = (ZMX_$SYNCHALC(L) - PZ)/UZ; TB = (ZMN_$SYNCHALC(L) - PZ)/UZ;
+    ]
+    ELSE[
+      IF(PZ < ZMN_$SYNCHALC(L) | PZ > ZMX_$SYNCHALC(L)) NEXT;
+      TA = 0.D0; TB = $HUGE_$SYNCHALC;
+    ]
+    TA = MAX(TA, 0.D0); TB = MIN(TB, BEST);
+    IF(TA > TB + $EPS_$SYNCHALC) NEXT;
+    "projected b at both ends of the segment gives the candidate leaves."
+    "b/(z-ZFOC) is monotonic along a straight line, so leaves outside"
+    "this range (plus one either side for the gaps) cannot be hit."
+    QA = (PB + TA*UB)/(PZ + TA*UZ - ZFOC_$SYNCHALC);
+    QB = (PB + TB*UB)/(PZ + TB*UZ - ZFOC_$SYNCHALC);
+    QA = (QA*DPROJ - YOFF_$SYNCHALC(L))/WPRJ_$SYNCHALC(L);
+    QB = (QB*DPROJ - YOFF_$SYNCHALC(L))/WPRJ_$SYNCHALC(L);
+    QA = MAX(-2.D0, MIN(QA, DBLE(NL_$SYNCHALC(L)+2)));
+    QB = MAX(-2.D0, MIN(QB, DBLE(NL_$SYNCHALC(L)+2)));
+    JA = FLOOR(QA) + 1; JB = FLOOR(QB) + 1;
+    JLO = MAX(1, MIN(JA,JB) - 1);
+    JHI = MIN(NL_$SYNCHALC(L), MAX(JA,JB) + 1);
+    DO J = JLO, JHI [
+      DO IB = 1, 2 [
+        CALL LFINT_$SYNCHALC(L,J,IB,PA,PB,PZ,UA,UB,UZ,TLO,THI,IEMPTY);
+        IF(IEMPTY = 0 & THI > $EPS_$SYNCHALC & TLO < BEST)[
+          BEST = MAX(TLO, 0.D0);
+          IBEST = $LFREG_$SYNCHALC(L,J,IB);
+        ]
+      ]
+    ]
+  ]
+  IF(IBEST > 1)[
+    USTEP = BEST; IRNEW = IRSTART_$SYNCHALC + IBEST - 1;
+  ]
+  ELSEIF(IBEST = -1)[
+    USTEP = BEST; CALL WHERE_AM_I(ICM_$SYNCHALC, IDIRZ);
+  ]
+  RETURN;
+]
+
+"---------------------------- particle in a leaf -----------------------"
+IF(IRL < 1 | IRL > NREGL_$SYNCHALC)[
+  OUTPUT IRL, IR(NP), ICM_$SYNCHALC;
+  (//' ***** HOWFAR_$SYNCHALC error: local region ',I6,
+     ' (absolute ',I6,') in CM ',I4//);
+  STOP;
+]
+L = 1;
+DO K = 2, NLAY_$SYNCHALC [
+  IF(IRL - 1 > IOFF_$SYNCHALC(K)) L = K;
+]
+K = IRL - 1 - IOFF_$SYNCHALC(L);
+J = (K + 1)/2; IB = K - 2*(J - 1);
+CALL LFINT_$SYNCHALC(L,J,IB,PA,PB,PZ,UA,UB,UZ,TLO,THI,IEMPTY);
+IF(IEMPTY = 1 | THI <= $EPS_$SYNCHALC | TLO > $EPS_$SYNCHALC)[
+  "round-off has left the particle outside this leaf: hand it to the"
+  "air region, which will put it back into a leaf if necessary"
+  USTEP = 0.D0; IRNEW = IRSTART_$SYNCHALC; RETURN;
+]
+IF(IDIRZ ~= 0 & TZ <= THI)[
+  "leaf face coincides with the CM boundary"
+  IF(TZ <= USTEP)[ USTEP = TZ; CALL WHERE_AM_I(ICM_$SYNCHALC, IDIRZ); ]
+]
+ELSEIF(THI <= USTEP)[
+  USTEP = THI; IRNEW = IRSTART_$SYNCHALC;
+]
+RETURN;
+END; "end of subroutine HOWFAR_$SYNCHALC"
+;
+%E   "Start of subroutine WHERE_AM_I_$SYNCHALC"
+;SUBROUTINE WHERE_AM_I_$SYNCHALC(IDIR);
+"======================================"
+"A particle enters the CM through its front (IDIR=1) or back (IDIR=-1)."
+"It is placed in the air region; if it is in fact on the face of a leaf,"
+"the next call to HOWFAR moves it into that leaf with a zero step."
+;IMPLICIT NONE;
+;COMIN/CM_$SYNCHALC,EPCONT,STACK/;
+INTEGER IDIR;
+IRNEW = IRSTART_$SYNCHALC;
+RETURN;
+END; "end of subroutine WHERE_AM_I_$SYNCHALC"
+;
+%E   "Start of subroutine LFINT_$SYNCHALC"
+;SUBROUTINE LFINT_$SYNCHALC(L,J,IB,PA0,PB,PZ,UA0,UB,UZ,TLO,THI,IEMPTY);
+"=================================================================="
+"Interval TLO..THI of the ray P + t*U that lies inside leaf (L,J,IB)."
+"IEMPTY = 1 if the ray misses the leaf.  Positions are in (a,b,z)."
+"Bank 2 leaves are handled by reflecting a -> -a (canonical frame,"
+"leaf tip pointing to +a)."
+;IMPLICIT NONE;
+;COMIN/CM_$SYNCHALC/;
+INTEGER L,J,IB,IEMPTY,IHE,IDE;
+DOUBLE PRECISION PA0,PB,PZ,UA0,UB,UZ,TLO,THI;
+DOUBLE PRECISION PA,UA,TT,DN,DNUM,S,R,XC,DX,DZ,AQ,BQ,CQ,DISC,QQ,
+                 T1,T2,HLO,HHI,DLO,DHI;
+
+IEMPTY = 0; TLO = -$HUGE_$SYNCHALC; THI = $HUGE_$SYNCHALC;
+IF(IB = 1)[ PA = PA0; UA = UA0; ] ELSE[ PA = -PA0; UA = -UA0; ]
+
+"top and bottom of the layer"
+DN = -UZ; DNUM = PZ - ZMN_$SYNCHALC(L);
+$CLIP_$SYNCHALC(DN,DNUM);
+DN = UZ;  DNUM = ZMX_$SYNCHALC(L) - PZ;
+$CLIP_$SYNCHALC(DN,DNUM);
+"focused side planes:  b >= SA*(z-ZFOC)  and  b <= SB*(z-ZFOC)"
+S = SA_$SYNCHALC(L,J);
+DN = -UB + S*UZ; DNUM = PB - S*(PZ - ZFOC_$SYNCHALC);
+$CLIP_$SYNCHALC(DN,DNUM);
+S = SB_$SYNCHALC(L,J);
+DN = UB - S*UZ;  DNUM = S*(PZ - ZFOC_$SYNCHALC) - PB;
+$CLIP_$SYNCHALC(DN,DNUM);
+"back end of the leaf:  a >= XBK"
+DN = -UA; DNUM = PA - XBK_$SYNCHALC(L,J,IB);
+$CLIP_$SYNCHALC(DN,DNUM);
+IF(IEMPTY = 1 | TLO >= THI)[ IEMPTY = 1; RETURN; ]
+
+R = RTIP_$SYNCHALC(L);
+IF(R <= 0.D0)[
+  "flat tip focused on ZFOC:  a <= TS*(z-ZFOC)"
+  S = TS_$SYNCHALC(L,J,IB);
+  DN = UA - S*UZ; DNUM = S*(PZ - ZFOC_$SYNCHALC) - PA;
+  $CLIP_$SYNCHALC(DN,DNUM);
+  IF(IEMPTY = 1 | TLO >= THI) IEMPTY = 1;
+  RETURN;
+]
+
+"rounded tip: inside the slab the tip region is the union of the half"
+"space a <= XC and the cylinder of radius R about (a,z)=(XC,ZMD)."
+"Because R >= half the leaf height this union is convex inside the"
+"slab, so the two clipped intervals overlap and their hull is exact."
+XC = XC_$SYNCHALC(L,J,IB);
+IHE = 0; HLO = TLO; HHI = THI;
+IF(UA > 0.D0)[ HHI = MIN(HHI, (XC - PA)/UA); ]
+ELSEIF(UA < 0.D0)[ HLO = MAX(HLO, (XC - PA)/UA); ]
+ELSEIF(PA > XC)[ IHE = 1; ]
+IF(HLO >= HHI) IHE = 1;
+
+IDE = 0;
+DX = PA - XC; DZ = PZ - ZMD_$SYNCHALC(L);
+AQ = UA*UA + UZ*UZ; BQ = DX*UA + DZ*UZ; CQ = DX*DX + DZ*DZ - R*R;
+IF(AQ > 0.D0)[
+  DISC = BQ*BQ - AQ*CQ;
+  IF(DISC <= 0.D0)[ IDE = 1; ]
+  ELSE[
+    QQ = -(BQ + SIGN(SQRT(DISC), BQ));
+    T1 = QQ/AQ; T2 = CQ/QQ;
+    IF(T1 > T2)[ TT = T1; T1 = T2; T2 = TT; ]
+  ]
+]
+ELSE[
+  "moving parallel to the cylinder axis"
+  IF(CQ <= 0.D0)[ T1 = -$HUGE_$SYNCHALC; T2 = $HUGE_$SYNCHALC; ]
+  ELSE[ IDE = 1; ]
+]
+IF(IDE = 0)[
+  DLO = MAX(TLO, T1); DHI = MIN(THI, T2);
+  IF(DLO >= DHI) IDE = 1;
+]
+IF(IHE = 0 & IDE = 0)[ TLO = MIN(HLO, DLO); THI = MAX(HHI, DHI); ]
+ELSEIF(IHE = 0)[ TLO = HLO; THI = HHI; ]
+ELSEIF(IDE = 0)[ TLO = DLO; THI = DHI; ]
+ELSE[ IEMPTY = 1; ]
+RETURN;
+END; "end of subroutine LFINT_$SYNCHALC"
+;
+%E   "Start of subroutine LFNEAR_$SYNCHALC"
+;SUBROUTINE LFNEAR_$SYNCHALC(L,J,IB,PA0,PB,PZ,GMAX);
+"==================================================="
+"Signed distance bound for leaf (L,J,IB) at point P (a,b,z)."
+"GMAX > 0 : P is outside the leaf and GMAX is a lower bound on the"
+"           distance to the leaf."
+"GMAX <= 0: P is inside the leaf and -GMAX is a lower bound on the"
+"           distance to the leaf surface."
+"The leaf is the intersection of convex sets C_k; for each we use the"
+"signed distance g_k (exact for planes) and GMAX = max_k g_k."
+;IMPLICIT NONE;
+;COMIN/CM_$SYNCHALC/;
+INTEGER L,J,IB;
+DOUBLE PRECISION PA0,PB,PZ,GMAX;
+DOUBLE PRECISION PA,G,S,R,XC,RHO;
+
+IF(IB = 1)[ PA = PA0; ] ELSE[ PA = -PA0; ]
+GMAX = ZMN_$SYNCHALC(L) - PZ;
+GMAX = MAX(GMAX, PZ - ZMX_$SYNCHALC(L));
+S = SA_$SYNCHALC(L,J);
+G = (S*(PZ - ZFOC_$SYNCHALC) - PB)*CSA_$SYNCHALC(L,J);
+GMAX = MAX(GMAX, G);
+S = SB_$SYNCHALC(L,J);
+G = (PB - S*(PZ - ZFOC_$SYNCHALC))*CSB_$SYNCHALC(L,J);
+GMAX = MAX(GMAX, G);
+GMAX = MAX(GMAX, XBK_$SYNCHALC(L,J,IB) - PA);
+R = RTIP_$SYNCHALC(L);
+IF(R <= 0.D0)[
+  S = TS_$SYNCHALC(L,J,IB);
+  G = (PA - S*(PZ - ZFOC_$SYNCHALC))*CTS_$SYNCHALC(L,J,IB);
+]
+ELSE[
+  XC = XC_$SYNCHALC(L,J,IB);
+  RHO = SQRT((PA - XC)**2 + (PZ - ZMD_$SYNCHALC(L))**2);
+  IF(PA <= XC | RHO <= R)[
+    "inside the tip region: it contains both the half space and the"
+    "cylinder, so the larger depth is a valid bound"
+    G = -MAX(XC - PA, R - RHO);
+  ]
+  ELSE[
+    "outside: exact distance to the union"
+    G = MIN(PA - XC, RHO - R);
+  ]
+]
+GMAX = MAX(GMAX, G);
+RETURN;
+END; "end of subroutine LFNEAR_$SYNCHALC"
+;
+%E   "Start of subroutine HOWNEAR_$SYNCHALC"
+;SUBROUTINE HOWNEAR_$SYNCHALC(DIST);
+"===================================="
+"Lower bound on the distance from the particle to the nearest boundary."
+;IMPLICIT NONE;
+;COMIN/CM_$SYNCHALC,STACK/;
+$REAL DIST;
+INTEGER IRL,L,J,IB,K,J0;
+DOUBLE PRECISION PA,PB,PZ,D,G,Q,S;
+
+IRL = IR(NP) - IRSTART_$SYNCHALC + 1;
+PZ = Z(NP);
+IF(ORIENT_$SYNCHALC = 0)[ PA = X(NP); PB = Y(NP); ]
+ELSE[ PA = Y(NP); PB = X(NP); ]
+
+IF(IRL > 1)["in a leaf"
+  L = 1;
+  DO K = 2, NLAY_$SYNCHALC [
+    IF(IRL - 1 > IOFF_$SYNCHALC(K)) L = K;
+  ]
+  K = IRL - 1 - IOFF_$SYNCHALC(L);
+  J = (K + 1)/2; IB = K - 2*(J - 1);
+  CALL LFNEAR_$SYNCHALC(L,J,IB,PA,PB,PZ,G);
+  DIST = MAX(0.D0, -G);
+  RETURN;
+]
+
+"in the air"
+D = MIN(PZ - ZFRONT_$SYNCHALC, ZBACK_$SYNCHALC - PZ);
+DO L = 1, NLAY_$SYNCHALC [
+  IF(PZ < ZMN_$SYNCHALC(L))[ D = MIN(D, ZMN_$SYNCHALC(L) - PZ); NEXT; ]
+  IF(PZ > ZMX_$SYNCHALC(L))[ D = MIN(D, PZ - ZMX_$SYNCHALC(L)); NEXT; ]
+  Q = PB/(PZ - ZFOC_$SYNCHALC)*(ZISO_$SYNCHALC - ZFOC_$SYNCHALC);
+  Q = (Q - YOFF_$SYNCHALC(L))/WPRJ_$SYNCHALC(L);
+  Q = MAX(0.D0, MIN(Q, DBLE(NL_$SYNCHALC(L)) - 0.5D0));
+  J0 = FLOOR(Q) + 1;
+  "scan leaves outwards from J0 and stop as soon as the side plane"
+  "alone puts all further leaves beyond the current bound"
+  DO J = J0, NL_$SYNCHALC(L) [
+    S = SA_$SYNCHALC(L,J);
+    G = (S*(PZ - ZFOC_$SYNCHALC) - PB)*CSA_$SYNCHALC(L,J);
+    IF(G >= D) EXIT;
+    DO IB = 1, 2 [
+      CALL LFNEAR_$SYNCHALC(L,J,IB,PA,PB,PZ,G);
+      D = MIN(D, MAX(G, 0.D0));
+    ]
+  ]
+  DO J = J0 - 1, 1, -1 [
+    S = SB_$SYNCHALC(L,J);
+    G = (PB - S*(PZ - ZFOC_$SYNCHALC))*CSB_$SYNCHALC(L,J);
+    IF(G >= D) EXIT;
+    DO IB = 1, 2 [
+      CALL LFNEAR_$SYNCHALC(L,J,IB,PA,PB,PZ,G);
+      D = MIN(D, MAX(G, 0.D0));
+    ]
+  ]
+]
+DIST = MAX(0.D0, D);
+RETURN;
+END; "end of subroutine HOWNEAR_$SYNCHALC"
+;
+%E   "Start of subroutine SETLF_$SYNCHALC"
+;SUBROUTINE SETLF_$SYNCHALC(L,J,IB);
+"===================================="
+"Converts the position PRJ(L,J,IB) of a leaf into the canonical-frame"
+"surface parameters XC or TS, and the back-end position XBK."
+;IMPLICIT NONE;
+;COMIN/CM_$SYNCHALC/;
+INTEGER L,J,IB;
+DOUBLE PRECISION XCAN,DPROJ,ZC,R,M,APEX;
+
+DPROJ = ZISO_$SYNCHALC - ZFOC_$SYNCHALC;
+ZC = ZMD_$SYNCHALC(L) - ZFOC_$SYNCHALC;
+IF(IB = 1)[ XCAN = PRJ_$SYNCHALC(L,J,IB); ]
+ELSE[ XCAN = -PRJ_$SYNCHALC(L,J,IB); ]
+R = RTIP_$SYNCHALC(L);
+IF(R > 0.D0)[
+  IF(IPOS_$SYNCHALC = 0)[
+    "ray a = M*(z-ZFOC) tangent to the arc on its open-field side"
+    M = XCAN/DPROJ;
+    XC_$SYNCHALC(L,J,IB) = M*ZC - R*SQRT(1.D0 + M*M);
+  ]
+  ELSE[
+    XC_$SYNCHALC(L,J,IB) = XCAN - R;
+  ]
+  APEX = XC_$SYNCHALC(L,J,IB) + R;
+]
+ELSE[
+  IF(IPOS_$SYNCHALC = 0)[ M = XCAN/DPROJ; ]
+  ELSE[ M = XCAN/ZC; ]
+  TS_$SYNCHALC(L,J,IB) = M;
+  CTS_$SYNCHALC(L,J,IB) = 1.D0/SQRT(1.D0 + M*M);
+  APEX = M*ZC;
+]
+XBK_$SYNCHALC(L,J,IB) = APEX - LLEN_$SYNCHALC(L);
+RETURN;
+END; "end of subroutine SETLF_$SYNCHALC"
+;
+%E   "Start of subroutine SETCMP_$SYNCHALC"
+;SUBROUTINE SETCMP_$SYNCHALC;
+"============================"
+"Called at the start of each history.  For MODE=1,2 selects the leaf"
+"positions using the (shared) MU index."
+;IMPLICIT NONE;
+;COMIN/CMs,CM_$SYNCHALC,RANDOM/;
+INTEGER I,L,J,IB,BLO,BHI,BMID;
+DOUBLE PRECISION F,DI;
+
+IF(MODE_$SYNCHALC = 0) RETURN;
+IF(BEAM_MU_INDEX = BEAM_MU_INDEX_OLD)[
+  "no other SYNC CM has set the index for this history yet"
+  $RANDOMSET RNDM_$SYNCHALC;
+  BEAM_MU_INDEX = RNDM_$SYNCHALC;
+]
+ELSE[
+  RNDM_$SYNCHALC = BEAM_MU_INDEX;
+]
+$FINDFLD_$SYNCHALC(RNDM_$SYNCHALC,I);
+IF(MODE_$SYNCHALC = 2 | I = 1)[
+  "step-and-shoot (or before the first control point)"
+  IF(I = IFLD_$SYNCHALC) RETURN; "geometry already set"
+  IFLD_$SYNCHALC = I;
+  DO L = 1, NLAY_$SYNCHALC [ DO J = 1, NL_$SYNCHALC(L) [ DO IB = 1, 2 [
+    PRJ_$SYNCHALC(L,J,IB) = FPOS_$SYNCHALC(L,J,IB,I);
+    CALL SETLF_$SYNCHALC(L,J,IB);
+  ]]]
+]
+ELSE[
+  "dynamic: interpolate between control points I-1 and I"
+  IFLD_$SYNCHALC = 0;
+  DI = FIDX_$SYNCHALC(I) - FIDX_$SYNCHALC(I-1);
+  IF(DI > 0.D0)[ F = (RNDM_$SYNCHALC - FIDX_$SYNCHALC(I-1))/DI; ]
+  ELSE[ F = 1.D0; ]
+  F = MAX(0.D0, MIN(1.D0, F));
+  DO L = 1, NLAY_$SYNCHALC [ DO J = 1, NL_$SYNCHALC(L) [ DO IB = 1, 2 [
+    PRJ_$SYNCHALC(L,J,IB) = FPOS_$SYNCHALC(L,J,IB,I-1) +
+      F*(FPOS_$SYNCHALC(L,J,IB,I) - FPOS_$SYNCHALC(L,J,IB,I-1));
+    CALL SETLF_$SYNCHALC(L,J,IB);
+  ]]]
+]
+RETURN;
+END; "end of subroutine SETCMP_$SYNCHALC"
+;
+%E   "Start of subroutine RDLINE_$SYNCHALC"
+;SUBROUTINE RDLINE_$SYNCHALC(IU,LINE,IOS);
+"=========================================="
+"Reads the next line from unit IU that is not blank and not a comment"
+"(first non-blank character is a hash).  IOS ~= 0 on end of file/error."
+;IMPLICIT NONE;
+INTEGER IU,IOS,K;
+CHARACTER*256 LINE;
+LOOP[
+  READ(IU,'(A256)',IOSTAT=IOS) LINE;
+  IF(IOS ~= 0) RETURN;
+  K = 1;
+  WHILE(K < 256 & LINE(K:K) = ' ')[ K = K + 1; ]
+  IF(LINE(K:K) ~= ' ' & LINE(K:K) ~= CHAR(35)) RETURN;
+]REPEAT
+END; "end of subroutine RDLINE_$SYNCHALC"
+;
+%E   "Start of subroutine RDPOS_$SYNCHALC"
+;SUBROUTINE RDPOS_$SYNCHALC(IU,KF,IECHO,IERR);
+"=============================================="
+"Reads NEG, POS, NUM lines for all leaf pairs of all layers from unit"
+"IU into FPOS(.,.,.,KF).  IERR = 1 on a read error."
+;IMPLICIT NONE;
+;COMIN/CM_$SYNCHALC/;
+INTEGER IU,KF,IECHO,IERR,L,J,K,NUM,IOS;
+DOUBLE PRECISION XNEG,XPOS;
+CHARACTER*256 LINE;
+IERR = 0;
+DO L = 1, NLAY_$SYNCHALC [
+  IF(IECHO = 1)[ OUTPUT L, NL_$SYNCHALC(L);
+    (/' Leaf positions for layer',I2,' (',I3,' pairs): NEG, POS, NUM'); ]
+  J = 1;
+  WHILE(J <= NL_$SYNCHALC(L))[
+    CALL RDLINE_$SYNCHALC(IU,LINE,IOS);
+    IF(IOS ~= 0)[ IERR = 1; RETURN; ]
+    READ(LINE,*,IOSTAT=IOS) XNEG, XPOS, NUM;
+    IF(IOS ~= 0)[
+      READ(LINE,*,IOSTAT=IOS) XNEG, XPOS; NUM = 1;
+      IF(IOS ~= 0)[
+        OUTPUT; (' ***** Cannot read leaf positions from line:');
+        OUTPUT LINE; (1X,A);
+        IERR = 1; RETURN;
+      ]
+    ]
+    IF(NUM <= 0) NUM = 1;
+    IF(IECHO = 1)[ OUTPUT J, MIN(J+NUM-1,NL_$SYNCHALC(L)), XNEG, XPOS;
+      ('   leaves',I4,' -',I4,':',2F12.5); ]
+    DO K = J, MIN(J + NUM - 1, NL_$SYNCHALC(L)) [
+      FPOS_$SYNCHALC(L,K,1,KF) = XNEG;
+      FPOS_$SYNCHALC(L,K,2,KF) = XPOS;
+    ]
+    J = J + NUM;
+  ]
+]
+RETURN;
+END; "end of subroutine RDPOS_$SYNCHALC"
+;
+%E   "Start of subroutine LFVOL_$SYNCHALC"
+;SUBROUTINE LFVOL_$SYNCHALC(L,J,IB,HW,VOL);
+"==========================================="
+"Volume of leaf (L,J,IB) inside the square |a|,|b| <= HW, by integrating"
+"(width in b) x (length in a) over z with the midpoint rule.  Leaves are"
+"rigid, so only the clipping by HW depends on the leaf position."
+;IMPLICIT NONE;
+;COMIN/CM_$SYNCHALC/;
+INTEGER L,J,IB,K,NZ;
+DOUBLE PRECISION HW,VOL,DZ,ZZ,BLO,BHI,ALO,AHI,XT,R;
+NZ = 2000;
+DZ = (ZMX_$SYNCHALC(L) - ZMN_$SYNCHALC(L))/NZ;
+R = RTIP_$SYNCHALC(L);
+VOL = 0.D0;
+DO K = 1, NZ [
+  ZZ = ZMN_$SYNCHALC(L) + (K - 0.5D0)*DZ;
+  BLO = MAX(-HW, SA_$SYNCHALC(L,J)*(ZZ - ZFOC_$SYNCHALC));
+  BHI = MIN( HW, SB_$SYNCHALC(L,J)*(ZZ - ZFOC_$SYNCHALC));
+  IF(R > 0.D0)[
+    XT = XC_$SYNCHALC(L,J,IB) +
+         SQRT(MAX(0.D0, R*R - (ZZ - ZMD_$SYNCHALC(L))**2));
+  ]
+  ELSE[ XT = TS_$SYNCHALC(L,J,IB)*(ZZ - ZFOC_$SYNCHALC); ]
+  "canonical a-range XBK..XT; true range is the same or mirrored"
+  IF(IB = 1)[ ALO = XBK_$SYNCHALC(L,J,IB); AHI = XT; ]
+  ELSE[ ALO = -XT; AHI = -XBK_$SYNCHALC(L,J,IB); ]
+  ALO = MAX(ALO, -HW); AHI = MIN(AHI, HW);
+  IF(BHI > BLO & AHI > ALO) VOL = VOL + (BHI - BLO)*(AHI - ALO)*DZ;
+]
+RETURN;
+END; "end of subroutine LFVOL_$SYNCHALC"
+;
+%E   "Start of subroutine INPUT_$SYNCHALC"
+;SUBROUTINE INPUT_$SYNCHALC;
+"==========================="
+;IMPLICIT NONE;
+;COMIN/BOUNDS,CMs,CM_$SYNCHALC,GEOM,IO_INFO,MEDIA,MISC,SCORE,USER,EGS-IO/;
+INTEGER I,J,L,K,IB,IRA,IRL,NLI,IERR,IOS,MED_FLAG,MED_INDEX,
+        mlc_unit,egs_get_unit,lnblnk1,IDZ,IBIT;
+DOUBLE PRECISION ZTHICK,DPROJ,GP,WP,EMINR;
+$REAL ZMNI,ZTHI,WPI,YOI,GPI,RTI,LLI,ZFI,ZISI,ECI,PCI;
+character*256 mlc_file;
+CHARACTER*256 LINE;
+
+ICM_$SYNCHALC = ICM;
+IRSTART_$SYNCHALC = IR_start_CM(ICM);
+IERR_GEOM(ICM) = 0;
+ZFRONT_$SYNCHALC = Z_min_CM(ICM);
+IFLD_$SYNCHALC = -1;
+
+OUTPUT RMAX_CM(ICM);
+ (' SYNCHALC: dual-layer stacked MLC (Halcyon type)'/
+  '   Outer boundary is a square with |x| & |y| <',F10.3,' cm');
+OUTPUT; (' TITLE: ',$);
+;MINPUT ($SYNCHALC) TITLE_$SYNCHALC; (60A1);
+OUTPUT TITLE_$SYNCHALC; (' ',60A1);
+
+"---- item 2 ----"
+OUTPUT; (/' ORIENT (0=leaves move in x,1=in y), MODE (0=static,'/
+          ' 1=dynamic, 2=step-and-shoot), IPOS (0=projected to ZISO,'/
+          ' 1=physical), NLAY: ',$);
+;MINPUT ($SYNCHALC) ORIENT_$SYNCHALC, MODE_$SYNCHALC, IPOS_$SYNCHALC,
+                    NLAY_$SYNCHALC; (4I5);
+IF(ORIENT_$SYNCHALC ~= 1) ORIENT_$SYNCHALC = 0;
+IF(IPOS_$SYNCHALC ~= 1) IPOS_$SYNCHALC = 0;
+IF(NLAY_$SYNCHALC <= 0) NLAY_$SYNCHALC = 2;
+IF(MODE_$SYNCHALC < 0 | MODE_$SYNCHALC > 2)[
+  OUTPUT ICM, MODE_$SYNCHALC;
+  (//' ***ERROR IN CM ',I4,' (SYNCHALC): MODE =',I3,' not allowed'//);
+  MODE_$SYNCHALC = 0; IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+]
+IF(NLAY_$SYNCHALC > $MAXLAY_$SYNCHALC)[
+  OUTPUT ICM, $MAXLAY_$SYNCHALC;
+  (//' ***ERROR IN CM ',I4,' (SYNCHALC): more than',I3,' layers'//);
+  NLAY_$SYNCHALC = $MAXLAY_$SYNCHALC; IERR_GEOM(ICM)=IERR_GEOM(ICM)+1;
+]
+OUTPUT ORIENT_$SYNCHALC, MODE_$SYNCHALC, IPOS_$SYNCHALC, NLAY_$SYNCHALC;
+  (4I5);
+
+"---- item 3 ----"
+OUTPUT; (/' ZFOC (z of focus), ZISO (z of isocentre plane): ',$);
+;MINPUT ($SYNCHALC) ZFI, ZISI; (2F15.0);
+ZFOC_$SYNCHALC = ZFI; ZISO_$SYNCHALC = ZISI;
+OUTPUT ZFOC_$SYNCHALC, ZISO_$SYNCHALC; (2F12.5);
+IF(ZISO_$SYNCHALC <= ZFOC_$SYNCHALC)[
+  OUTPUT ICM; (//' ***ERROR IN CM ',I4,' (SYNCHALC): ZISO <= ZFOC'//);
+  ZISO_$SYNCHALC = ZFOC_$SYNCHALC + 100.D0;
+  IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+]
+DPROJ = ZISO_$SYNCHALC - ZFOC_$SYNCHALC;
+
+"---- items 4 and 5 ----"
+NLI = 0;
+DO L = 1, NLAY_$SYNCHALC [
+  OUTPUT L; (/' Layer',I2,': NL, ZMN, ZTHICK: ',$);
+  ;MINPUT ($SYNCHALC) NL_$SYNCHALC(L), ZMNI, ZTHI; (I5,2F15.0);
+  ZMN_$SYNCHALC(L) = ZMNI; ZTHICK = ZTHI;
+  OUTPUT NL_$SYNCHALC(L), ZMN_$SYNCHALC(L), ZTHICK; (I5,2F12.5);
+  IF(NL_$SYNCHALC(L) < 1 | NL_$SYNCHALC(L) > $MAXLF_$SYNCHALC)[
+    OUTPUT ICM, L, $MAXLF_$SYNCHALC;
+    (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer',I2,
+       ' must have 1 to',I4,' leaf pairs'//);
+    NL_$SYNCHALC(L) = MAX(1, MIN(NL_$SYNCHALC(L), $MAXLF_$SYNCHALC));
+    IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+  ]
+  IF(ZTHICK <= 0.D0)[
+    OUTPUT ICM, L; (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer',I2,
+       ' has ZTHICK <= 0'//);
+    ZTHICK = 1.D0; IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+  ]
+  ZMX_$SYNCHALC(L) = ZMN_$SYNCHALC(L) + ZTHICK;
+  ZMD_$SYNCHALC(L) = ZMN_$SYNCHALC(L) + 0.5D0*ZTHICK;
+  IF(L = 1)[
+    IF(ZMN_$SYNCHALC(1) < ZFRONT_$SYNCHALC)[
+      OUTPUT ICM, ZFRONT_$SYNCHALC;
+      (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer 1 starts above',
+         ' the front of the CM at z =',F10.4//);
+      IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+    ]
+  ]
+  ELSEIF(ZMN_$SYNCHALC(L) < ZMX_$SYNCHALC(L-1))[
+    OUTPUT ICM, L, L-1; (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer',
+       I2,' overlaps layer',I2//);
+    IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+  ]
+  IF(ZMN_$SYNCHALC(L) <= ZFOC_$SYNCHALC)[
+    OUTPUT ICM, L; (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer',I2,
+       ' is not below the focus ZFOC'//);
+    IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+  ]
+
+  OUTPUT L; (' Layer',I2,': WPRJ, YOFF, GAP, RTIP, LLEN: ',$);
+  ;MINPUT ($SYNCHALC) WPI, YOI, GPI, RTI, LLI; (5F15.0);
+  WPRJ_$SYNCHALC(L) = WPI; YOFF_$SYNCHALC(L) = YOI;
+  GAPL_$SYNCHALC(L) = GPI; RTIP_$SYNCHALC(L) = RTI;
+  LLEN_$SYNCHALC(L) = LLI;
+  IF(WPRJ_$SYNCHALC(L) <= 0.D0)[
+    OUTPUT ICM, L; (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer',I2,
+       ' has WPRJ <= 0'//);
+    WPRJ_$SYNCHALC(L) = 1.D0; IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+  ]
+  IF(YOI = 0.0)[
+    "default: centre the leaf bank on the axis"
+    YOFF_$SYNCHALC(L) = -0.5D0*NL_$SYNCHALC(L)*WPRJ_$SYNCHALC(L);
+  ]
+  IF(LLEN_$SYNCHALC(L) <= 0.D0) LLEN_$SYNCHALC(L) = 2.D0*RMAX_CM(ICM);
+  IF(RTIP_$SYNCHALC(L) > 0.D0 & RTIP_$SYNCHALC(L) < 0.5D0*ZTHICK)[
+    OUTPUT ICM, L; (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer',I2,
+       ' has 0 < RTIP < ZTHICK/2 (non-convex tip)'//);
+    RTIP_$SYNCHALC(L) = 0.5D0*ZTHICK;
+    IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+  ]
+  IF(RTIP_$SYNCHALC(L) > 0.D0 &
+     LLEN_$SYNCHALC(L) < RTIP_$SYNCHALC(L))[
+    OUTPUT ICM, L; (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer',I2,
+       ' has LLEN < RTIP'//);
+    LLEN_$SYNCHALC(L) = RTIP_$SYNCHALC(L);
+    IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+  ]
+  "projected half gap, then the focused side planes of every leaf"
+  WP = WPRJ_$SYNCHALC(L);
+  GP = 0.5D0*GAPL_$SYNCHALC(L)*DPROJ/(ZMD_$SYNCHALC(L)-ZFOC_$SYNCHALC);
+  IF(GAPL_$SYNCHALC(L) < 0.D0 | 2.D0*GP >= WP)[
+    OUTPUT ICM, L; (//' ***ERROR IN CM ',I4,' (SYNCHALC): layer',I2,
+       ' has GAP < 0 or GAP >= leaf width'//);
+    GP = 0.D0; IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+  ]
+  OUTPUT WPRJ_$SYNCHALC(L), YOFF_$SYNCHALC(L), GAPL_$SYNCHALC(L),
+         RTIP_$SYNCHALC(L), LLEN_$SYNCHALC(L); (5F12.5);
+  DO J = 1, NL_$SYNCHALC(L) [
+    SA_$SYNCHALC(L,J) = (YOFF_$SYNCHALC(L) + (J-1)*WP + GP)/DPROJ;
+    SB_$SYNCHALC(L,J) = (YOFF_$SYNCHALC(L) + J*WP - GP)/DPROJ;
+    CSA_$SYNCHALC(L,J) = 1.D0/SQRT(1.D0 + SA_$SYNCHALC(L,J)**2);
+    CSB_$SYNCHALC(L,J) = 1.D0/SQRT(1.D0 + SB_$SYNCHALC(L,J)**2);
+  ]
+  IOFF_$SYNCHALC(L) = NLI;
+  NLI = NLI + 2*NL_$SYNCHALC(L);
+]
+NREGL_$SYNCHALC = 1 + NLI;
+
+"---- item 6: leaf positions ----"
+IF(MODE_$SYNCHALC = 0)[
+  NFLD_$SYNCHALC = 1; FIDX_$SYNCHALC(1) = 1.D0;
+  CALL RDPOS_$SYNCHALC(i_input,1,1,IERR);
+  IF(IERR ~= 0) GOTO :ERROR_$SYNCHALC:;
+]
+ELSE[
+  OUTPUT; (/' Full name of the leaf sequence file:');
+  READ(i_input,'(A256)',END=:EOF_$SYNCHALC:,ERR=:ERROR_$SYNCHALC:)
+       mlc_file;
+  call replace_env(mlc_file);
+  OUTPUT mlc_file(:lnblnk1(mlc_file)); (1X,A);
+  mlc_unit = 70; mlc_unit = egs_get_unit(mlc_unit);
+  IF(mlc_unit < 1)[
+    OUTPUT; (' ***** SYNCHALC: no free Fortran unit for the sequence file');
+    STOP;
+  ]
+  open(mlc_unit,file=mlc_file,status='old',err=:no-seq-file:);
+  CALL RDLINE_$SYNCHALC(mlc_unit,LINE,IOS); "title"
+  IF(IOS ~= 0) GOTO :bad-seq-file:;
+  OUTPUT LINE(:lnblnk1(LINE)); (' Sequence title: ',A);
+  CALL RDLINE_$SYNCHALC(mlc_unit,LINE,IOS);
+  IF(IOS ~= 0) GOTO :bad-seq-file:;
+  READ(LINE,*,IOSTAT=IOS) NFLD_$SYNCHALC;
+  IF(IOS ~= 0) GOTO :bad-seq-file:;
+  IF(NFLD_$SYNCHALC < 1 | NFLD_$SYNCHALC > $MAXFLD_$SYNCHALC)[
+    OUTPUT NFLD_$SYNCHALC, $MAXFLD_$SYNCHALC;
+    (/' ***** SYNCHALC: number of fields',I8,' not in 1 ..',I6/
+      ' (increase the maximum in SYNCHALC_macros.mortran)');
+    STOP;
+  ]
+  DO I = 1, NFLD_$SYNCHALC [
+    CALL RDLINE_$SYNCHALC(mlc_unit,LINE,IOS);
+    IF(IOS ~= 0) GOTO :bad-seq-file:;
+    READ(LINE,*,IOSTAT=IOS) FIDX_$SYNCHALC(I);
+    IF(IOS ~= 0) GOTO :bad-seq-file:;
+    CALL RDPOS_$SYNCHALC(mlc_unit,I,0,IERR);
+    IF(IERR ~= 0) GOTO :bad-seq-file:;
+    IF(I > 1)[
+      IF(FIDX_$SYNCHALC(I) < FIDX_$SYNCHALC(I-1))[
+        OUTPUT ICM, I; (//' ***ERROR IN CM ',I4,' (SYNCHALC): MU index',
+          ' of field',I5,' is smaller than that of the previous field'//);
+        IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+      ]
+    ]
+  ]
+  close(mlc_unit);
+  IF(ABS(FIDX_$SYNCHALC(NFLD_$SYNCHALC) - 1.D0) > 1.D-4)[
+    OUTPUT ICM, FIDX_$SYNCHALC(NFLD_$SYNCHALC);
+    (/' ***WARNING IN CM ',I4,' (SYNCHALC): last MU index is',F10.6,
+      ' not 1;'/' histories with a larger random number use the last field');
+  ]
+  OUTPUT NFLD_$SYNCHALC; (' Read',I6,' control points');
+  IF(MODE_$SYNCHALC = 1)[ OUTPUT; (' Dynamic delivery (interpolated)'); ]
+  ELSE[ OUTPUT; (' Step-and-shoot delivery'); ]
+]
+"check leaf positions: NEG <= POS in every field"
+DO I = 1, NFLD_$SYNCHALC [
+  DO L = 1, NLAY_$SYNCHALC [ DO J = 1, NL_$SYNCHALC(L) [
+    IF(FPOS_$SYNCHALC(L,J,1,I) > FPOS_$SYNCHALC(L,J,2,I) + 1.D-6)[
+      OUTPUT ICM, I, L, J, FPOS_$SYNCHALC(L,J,1,I),
+             FPOS_$SYNCHALC(L,J,2,I);
+      (//' ***ERROR IN CM ',I4,' (SYNCHALC): field',I5,' layer',I2,
+         ' leaf pair',I4/'   NEG =',F10.4,' > POS =',F10.4//);
+      IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+      FPOS_$SYNCHALC(L,J,2,I) = FPOS_$SYNCHALC(L,J,1,I);
+    ]
+  ]]
+]
+"initial geometry: first field"
+DO L = 1, NLAY_$SYNCHALC [ DO J = 1, NL_$SYNCHALC(L) [ DO IB = 1, 2 [
+  PRJ_$SYNCHALC(L,J,IB) = FPOS_$SYNCHALC(L,J,IB,1);
+  CALL SETLF_$SYNCHALC(L,J,IB);
+]]]
+
+"---- items 7-9: cut-offs, dose zones, bits and media ----"
+IRA = IRSTART_$SYNCHALC;
+OUTPUT; (/' Air: ECUT, PCUT, DOSE_ZONE, IREGION_TO_BIT: ',$);
+;MINPUT ($SYNCHALC) ECUT(IRA), PCUT(IRA), DOSE_ZONE(IRA),
+                    IREGION_TO_BIT(IRA); (2F15.0,2I5);
+OUTPUT ECUT(IRA), PCUT(IRA), DOSE_ZONE(IRA), IREGION_TO_BIT(IRA);
+  (2F11.5,2I5);
+IF(ECUT(IRA) < ECUTIN) ECUT(IRA) = ECUTIN;
+IF(PCUT(IRA) < PCUTIN) PCUT(IRA) = PCUTIN;
+MED(IRA) = AIR_INDEX;
+DO L = 1, NLAY_$SYNCHALC [
+  OUTPUT L; (/' Leaves of layer',I2,
+            ': ECUT, PCUT, DOSE_ZONE, IREGION_TO_BIT: ',$);
+  ;MINPUT ($SYNCHALC) ECI, PCI, IDZ, IBIT; (2F15.0,2I5);
+  OUTPUT ECI, PCI, IDZ, IBIT; (2F11.5,2I5);
+  OUTPUT L; (' Medium of the leaves of layer',I2,$);
+  $MED_INPUT($SYNCHALC);
+  DO K = 1, 2*NL_$SYNCHALC(L) [
+    IRA = IRSTART_$SYNCHALC + IOFF_$SYNCHALC(L) + K;
+    ECUT(IRA) = MAX(DBLE(ECI), DBLE(ECUTIN));
+    PCUT(IRA) = MAX(DBLE(PCI), DBLE(PCUTIN));
+    DOSE_ZONE(IRA) = IDZ;
+    IREGION_TO_BIT(IRA) = IBIT;
+    MED(IRA) = MED_INDEX;
+  ]
+]
+
+"---- bookkeeping required by BEAMnrc ----"
+IREND_$SYNCHALC = IRSTART_$SYNCHALC + NREGL_$SYNCHALC - 1;
+NREG = NREG + NREGL_$SYNCHALC;
+IF(NREG <= $MXREG)[
+  IR_start_CM(ICM+1) = IREND_$SYNCHALC + 1;
+]
+ELSE[
+  OUTPUT ICM, NREG, $MXREG;
+  (//' ***ERROR IN CM ',I4,' (SYNCHALC):'/
+     I6,' regions requested, only ',I6,' available'//);
+  IERR_GEOM(ICM) = IERR_GEOM(ICM) + 1;
+]
+Z_min_CM(ICM+1) = ZMX_$SYNCHALC(NLAY_$SYNCHALC);
+ZBACK_$SYNCHALC = Z_min_CM(ICM+1);
+RMAX_CM_FLAG(ICM) = 2; "square boundary"
+EMINR = 1.D30;
+DO IRL = 1, NREGL_$SYNCHALC [
+  IRA = IRSTART_$SYNCHALC + IRL - 1;
+  NDOSE_ZONE = MAX(DOSE_ZONE(IRA), NDOSE_ZONE);
+  MAX_BIT = MAX(IREGION_TO_BIT(IRA), MAX_BIT);
+  ESAVE(IRA) = ESAVE_GLOBAL;
+  ECUTRR(IRA) = ECUT(IRA);
+  EMINR = MIN(EMINR, DBLE(ECUT(IRA)));
+]
+E_min_out(ICM) = EMINR;
+RETURN;
+
+:no-seq-file:
+OUTPUT mlc_file(:lnblnk1(mlc_file));
+(//' ***** SYNCHALC: cannot open sequence file ',A//);
+STOP;
+:bad-seq-file:
+OUTPUT mlc_file(:lnblnk1(mlc_file));
+(//' ***** SYNCHALC: format error or premature end of sequence file '/
+   1X,A//);
+STOP;
+:EOF_$SYNCHALC:
+;OUTPUT ICM;(//' *** ERROR *** unexpected end of file reading input',
+  ' for CM',I3);
+STOP;
+:ERROR_$SYNCHALC:
+;OUTPUT ICM;(//' *** ERROR *** format error on input for CM',I3);
+STOP;
+END; "end of subroutine INPUT_$SYNCHALC"
+;
+%E   "Start of subroutine ISUMRY_$SYNCHALC"
+;SUBROUTINE ISUMRY_$SYNCHALC;
+"============================"
+;IMPLICIT NONE;
+;COMIN/BOUNDS,CMs,CM_$SYNCHALC,GEOM,IO_INFO,MEDIA,MISC,SCORE,UPHIOT,USER/;
+INTEGER J,L,IB,K,IRA,ID;
+DOUBLE PRECISION VOL,VAIR,HW,APEX(2),ZC;
+
+"masses of dose zones: leaf volumes are clipped to the CM boundary"
+HW = RMAX_CM(ICM_$SYNCHALC);
+VAIR = (ZBACK_$SYNCHALC - ZFRONT_$SYNCHALC)*4.D0*HW*HW;
+DO L = 1, NLAY_$SYNCHALC [ DO J = 1, NL_$SYNCHALC(L) [ DO IB = 1, 2 [
+  CALL LFVOL_$SYNCHALC(L,J,IB,HW,VOL);
+  VAIR = VAIR - VOL;
+  IRA = IRSTART_$SYNCHALC + $LFREG_$SYNCHALC(L,J,IB) - 1;
+  IF(DOSE_ZONE(IRA) ~= 0)[
+    ID = DOSE_ZONE(IRA); AMASS(ID) = AMASS(ID) + RHOR(IRA)*VOL;
+  ]
+]]]
+IRA = IRSTART_$SYNCHALC;
+IF(DOSE_ZONE(IRA) ~= 0)[
+  ID = DOSE_ZONE(IRA); AMASS(ID) = AMASS(ID) + RHOR(IRA)*VAIR;
+]
+
+WRITE(IOUTLIST,100) ICM_$SYNCHALC, TITLE_$SYNCHALC;
+WRITE(IOUTLIST,110) Z_min_CM(ICM_$SYNCHALC), ZBACK_$SYNCHALC, HW,
+      ZFOC_$SYNCHALC, ZISO_$SYNCHALC;
+IF(ORIENT_$SYNCHALC = 0)[ WRITE(IOUTLIST,111) 'x','y'; ]
+ELSE[ WRITE(IOUTLIST,111) 'y','x'; ]
+IF(IPOS_$SYNCHALC = 0)[ WRITE(IOUTLIST,112) ZISO_$SYNCHALC; ]
+ELSE[ WRITE(IOUTLIST,113); ]
+IF(MODE_$SYNCHALC = 0)[ WRITE(IOUTLIST,114); ]
+ELSEIF(MODE_$SYNCHALC = 1)[ WRITE(IOUTLIST,115) NFLD_$SYNCHALC; ]
+ELSE[ WRITE(IOUTLIST,116) NFLD_$SYNCHALC; ]
+DO L = 1, NLAY_$SYNCHALC [
+  WRITE(IOUTLIST,120) L, NL_$SYNCHALC(L), ZMN_$SYNCHALC(L),
+        ZMX_$SYNCHALC(L), WPRJ_$SYNCHALC(L), YOFF_$SYNCHALC(L),
+        GAPL_$SYNCHALC(L), LLEN_$SYNCHALC(L);
+  IF(RTIP_$SYNCHALC(L) > 0.D0)[
+    WRITE(IOUTLIST,121) RTIP_$SYNCHALC(L);
+  ]
+  ELSE[ WRITE(IOUTLIST,122); ]
+  IRA = IRSTART_$SYNCHALC + IOFF_$SYNCHALC(L) + 1;
+  IF(MED(IRA) > 0)[
+    WRITE(IOUTLIST,123) (MEDIA(K,MED(IRA)),K=1,24);
+  ]
+  ELSE[ WRITE(IOUTLIST,123) 'V','A','C','U','U','M'; ]
+  WRITE(IOUTLIST,124) ECUT(IRA), PCUT(IRA), DOSE_ZONE(IRA),
+        IREGION_TO_BIT(IRA), IRA - IRSTART_$SYNCHALC + 1,
+        IRA - IRSTART_$SYNCHALC + 2*NL_$SYNCHALC(L);
+  "leaf table for the first field"
+  WRITE(IOUTLIST,130);
+  ZC = ZMD_$SYNCHALC(L);
+  DO J = 1, NL_$SYNCHALC(L) [
+    DO IB = 1, 2 [
+      IF(RTIP_$SYNCHALC(L) > 0.D0)[
+        APEX(IB) = XC_$SYNCHALC(L,J,IB) + RTIP_$SYNCHALC(L);
+      ]
+      ELSE[
+        APEX(IB) = TS_$SYNCHALC(L,J,IB)*(ZC - ZFOC_$SYNCHALC);
+      ]
+      IF(IB = 2) APEX(IB) = -APEX(IB);
+    ]
+    WRITE(IOUTLIST,131) J,
+      (SA_$SYNCHALC(L,J)+SB_$SYNCHALC(L,J))*0.5D0*
+        (ZISO_$SYNCHALC - ZFOC_$SYNCHALC),
+      FPOS_$SYNCHALC(L,J,1,1), FPOS_$SYNCHALC(L,J,2,1),
+      APEX(1), APEX(2);
+  ]
+]
+IRA = IRSTART_$SYNCHALC;
+WRITE(IOUTLIST,140) ECUT(IRA), PCUT(IRA), DOSE_ZONE(IRA),
+      IREGION_TO_BIT(IRA);
+IF(IWATCH = 4 | IZLAST = 2)[ WRITE(IOUTLIST,150); ]
+
+100 FORMAT(//1X,79('-')/'  Component module',I3,' is SYNCHALC',
+   ' (dual-layer stacked MLC)'/1X,79('-')//T5,'Title: ',60A1);
+110 FORMAT(/T2,'Front of CM:',F10.4,' cm   back of CM:',F10.4,' cm',
+   '   half-width:',F9.3,' cm'/
+   T2,'Leaf sides focus on z =',F9.4,' cm; isocentre plane z =',F9.3,
+   ' cm');
+111 FORMAT(T2,'Leaves travel along ',A1,', and are stacked along ',A1);
+112 FORMAT(T2,'Leaf positions: field edges projected to z =',F9.3,
+   ' cm (tangent to tip)');
+113 FORMAT(T2,'Leaf positions: physical tip positions at mid-plane');
+114 FORMAT(T2,'Static field');
+115 FORMAT(T2,'Dynamic delivery,',I6,' control points (interpolated)');
+116 FORMAT(T2,'Step-and-shoot delivery,',I6,' fields');
+120 FORMAT(/T2,'Layer',I2,':',I4,' leaf pairs, z from',F10.4,' to',
+   F10.4,' cm'/T4,'projected pitch',F8.4,' cm, first edge at',F9.4,
+   ' cm, gap',F8.4,' cm, length',F8.3,' cm');
+121 FORMAT(T4,'rounded leaf tips, radius',F9.4,' cm');
+122 FORMAT(T4,'flat leaf tips focused on the source');
+123 FORMAT(T4,'medium: ',24A1);
+124 FORMAT(T4,'ECUT',F8.4,' PCUT',F8.4,' dose zone',I4,' bit',I4,
+   '   local regions',I5,' to',I5);
+130 FORMAT(T4,'pair  centre(proj)   NEG(proj)   POS(proj)',
+   '   NEG tip     POS tip  (field 1, tips at mid-plane)');
+131 FORMAT(T4,I4,5F12.4);
+140 FORMAT(/T2,'Air (local region 1): ECUT',F8.4,' PCUT',F8.4,
+   ' dose zone',I4,' bit',I4);
+150 FORMAT(T2,'(SYNCHALC does not write EGS_Windows graphics output)');
+RETURN;
+END; "end of subroutine ISUMRY_$SYNCHALC"
+;
