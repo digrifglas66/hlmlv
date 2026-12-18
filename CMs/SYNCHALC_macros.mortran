@@ -105,7 +105,7 @@ CALL SETCMP_$SYNCHALC;
 }
 ;
 "HOWNEAR hook used by BEAMnrc ({P1} is the returned distance)."
-REPLACE {$SYNCHALC_CM_HOWNEAR(#)} WITH {;
+REPLACE {$SYNCHALC_CM_HOWNEAR(#);} WITH {
 CALL HOWNEAR_$SYNCHALC({P1});
 }
 ;

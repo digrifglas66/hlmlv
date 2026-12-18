@@ -2,7 +2,7 @@ SYNCHALC test: point source at z=0 through dual-layer MLC, phsp at z=100   #!GUI
 AIR700ICRU
 0, 0, 0, 0, 0, 2, 0,  IWATCH ETC.
 1000000, 33, 97, 99.0, 0, 0, 0, 0,  NCASE ETC.
-0, 1, 25.0, -1.0, 0.0, -4.5, 4.5, -4.5, 4.5,  IQIN, ISOURCE + OPTIONS
+0, 1, 25.0, -1.0, 0.0, -3.4, 3.4, -3.4, 3.4, 0.0,  IQIN, ISOURCE + OPTIONS
 0, MONOENERGETIC
 1.25000
 0, 0, 0.7, 0.01, 0, 1, 0.0,  0 , ECUT,PCUT,IREJCT,ESAVE
