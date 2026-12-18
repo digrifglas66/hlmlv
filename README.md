@@ -34,11 +34,9 @@ tests/                         Python reference model of the geometry + tests
 > **Status.** The geometry and sequencing algorithms are checked by the
 > Python reference model in `tests/`, which mirrors the Mortran routines
 > line by line (16 tests). The CM builds cleanly with EGSnrc `bd49a47`
-> (2026-09-28) and gfortran 13.3. Both examples run, and their phase-space
-> files show the expected fields (static 10x10 cm opening; dynamic sweeping
-> gap). That is a smoke test, not a validation: before using the CM for
-> anything that matters, go through the
-> [validation checklist](#validation-checklist).
+> (2026-09-28) and gfortran 13.3. Checklist steps 1–5 pass on the example
+> geometry; see [validation results](#validation-results). Commissioning
+> against measurements of a real machine (step 6) is still up to you.
 
 > **Machine data.** The dimensions in `examples/` are *illustrative
 > placeholders*, not Varian data. Leaf heights, z-positions, tip radius,
@@ -229,8 +227,9 @@ alloy, so make a PEGS4 medium for the actual composition and density.
 The Python model checks the algorithms but not the Mortran translation or
 how the CM interacts with BEAMnrc. Before clinical or research use:
 
-1. **Compile** the test accelerator. Fix any Mortran/gfortran diagnostics.
-   None are expected, but none have been checked.
+1. **Compile** the test accelerator. Fix any Mortran/gfortran diagnostics
+   (none with the EGSnrc and gfortran versions under
+   [validation results](#validation-results)).
 2. **Geometry sanity**: run the static example with photons only
    (`PCUT` high or `ECUT` high) and look at the phase space at isocentre
    (beamdp fluence map). The open area must be x∈(−3,3), y∈(−5,5) at
@@ -249,6 +248,55 @@ how the CM interacts with BEAMnrc. Before clinical or research use:
    within statistics across x∈(−6,6).
 6. **Commissioning**: tune `RTIP`, `GAP`, leaf density and z-positions
    against measured transmission, DLG / tip-penumbra and output factors.
+
+## Validation results
+
+Steps 1–5 were run on the illustrative geometry of `examples/`. Setup:
+EGSnrc `bd49a47`, gfortran 13.3, 700icru data (521icru for ECUT 0.521).
+The scripts are in [`validation/`](validation/). "Primaries" means photons
+that reach isocentre unscattered: E = 1.25 MeV and direction pointing
+back to the source.
+
+1. **Compile**: clean, no Mortran or gfortran diagnostics.
+2. **Geometry** (20M photons, electrons deposited locally):
+   * The open area is x∈(−3.03, 3.01), y∈(−5.00, 5.00). The Python model
+     gives ±3.03 and ±5.01.
+   * Primary counts in 25,600 bins of 0.1 cm match `exp(−μL)` with L from
+     the Python model: χ²/bin 0.99 in flat regions. Totals agree to 0.5%
+     in the open, penumbra and blocked regions.
+   * Fitted μ/ρ = 0.0547 cm²/g for W at 1.25 MeV, consistent with the
+     tabulated value without Rayleigh scattering.
+   * Interleaf gaps are focused, sharp-edged and 0.026 cm wide at
+     isocentre (expected 0.0254). Their transmission is 0.988 ± 0.008 of
+     the geometric value.
+   * The rounded-tip penumbra matches the model to within statistics,
+     about ±3%, over a factor of 200 in transmission.
+3. **Python vs BEAMnrc**, 12 pencil beams with 1–7.7 cm of tungsten:
+   BEAMnrc's path length is a constant 0.993 × the Python value (a μ
+   scale, not geometry). Pencils through gaps and the open field give
+   L = 0.
+   **Variant** with flat tips, ORIENT=1 and IPOS=1: the tip edge is at
+   |y| = 3.0498 (expected 3.0496), sharp to 0.005 cm. The across-leaf
+   edges are at ±5.006 (model ±5.009), and totals agree to 0.01%.
+4. **Electrons**, run with electrons deposited locally, ECUT 0.7, ECUT
+   0.521, and a 6 MeV electron beam:
+   * No HOWFAR errors or EGSnrc warnings, and no stuck histories. CPU
+     time per history is 3e-5 s (photons, ECUT 0.7), 2.9e-4 s (ECUT
+     0.521) and 9e-4 s (electrons).
+   * Energy balance (deposited + phase space) is 98.0–98.6% of the
+     incident photon energy. The remainder is backscatter and lateral
+     escape.
+   * Closed MLC with GAP=0 vs an equivalent solid-tungsten SLABS CM
+     (6 MeV electrons, EXACT boundary crossing, matched lateral extent):
+     deposit in layer 1 is 5.1664 vs 5.1672 MeV/history (0.015%, within
+     statistics). Backscattered energy is identical (0.827 MeV).
+   * Leaf masses from `ISUMRY` agree with a Monte Carlo volume estimate to
+     0.06% (layer 1) and 0.7% (layer 2, 1.6σ).
+5. **Dynamic** (200M histories): the sweeping-gap profile over |x|<6
+   matches the Python prediction, χ²/dof 1.06 over 48 bins. The point
+   source's own cos³θ fall-off (2.5% at 13 cm) has to be divided out
+   before judging flatness.
+6. **Commissioning**: not done. It needs measured data for a real machine.
 
 ## Limitations
 
