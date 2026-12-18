@@ -308,3 +308,19 @@ back to the source.
   Both can be changed in `SYNCHALC_macros.mortran`.
 * In dynamic mode the dose-zone mass of the *air* region uses the
   first-field leaf positions. Leaf masses do not depend on position.
+
+## Licence
+
+Copyright (C) 2026 the hlmlv contributors.
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. See [`LICENSE`](LICENSE).
+
+It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. It is not a medical device and has not been
+commissioned for clinical use.
+
+The licence matches EGSnrc/BEAMnrc, which the CM is built with.
