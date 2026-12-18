@@ -74,6 +74,20 @@ by hand.
 
 The BEAMnrc GUI does not know this CM. Write its input with a text editor.
 
+### If the build fails
+
+* `make` in `$EGS_HOME/BEAM_<accel>` re-runs `beam_build.exe` whenever the
+  `.module` file or the CM sources change. It always reads the CM from
+  `$HEN_HOUSE/omega/beamnrc/CMs/`. Re-copy the two files there after every
+  update of this repository; a copy kept anywhere else is ignored.
+* Run `make clean` and then `make` after updating, so that no stale
+  `BEAM_<accel>_cm.mortran`/`_macros.mortran` are reused.
+* The first real error is in `BEAM_<accel>_<machine>.mortlst` (Mortran) or
+  in the first lines of the gfortran output. Later errors are usually a
+  cascade.
+* CM names and identifiers in the `.module` file must be upper case, at
+  most 8 characters, separated by blanks.
+
 ---
 
 ## Geometry
