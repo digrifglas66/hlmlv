@@ -33,10 +33,12 @@ tests/                         Python reference model of the geometry + tests
 
 > **Status.** The geometry and sequencing algorithms are checked by the
 > Python reference model in `tests/`, which mirrors the Mortran routines
-> line by line (16 tests). **The Mortran source has not been compiled or
-> run inside BEAMnrc yet**, because the environment it was written in had
-> no configured EGSnrc. Before using it for anything that matters, go
-> through the [validation checklist](#validation-checklist).
+> line by line (16 tests). The CM builds cleanly with EGSnrc `bd49a47`
+> (2026-09-28) and gfortran 13.3. Both examples run, and their phase-space
+> files show the expected fields (static 10x10 cm opening; dynamic sweeping
+> gap). That is a smoke test, not a validation: before using the CM for
+> anything that matters, go through the
+> [validation checklist](#validation-checklist).
 
 > **Machine data.** The dimensions in `examples/` are *illustrative
 > placeholders*, not Varian data. Leaf heights, z-positions, tip radius,
