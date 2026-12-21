@@ -550,7 +550,7 @@ END; "end of subroutine RDLINE_$SYNCHALC"
 "Reads NEG, POS, NUM lines for all leaf pairs of all layers from unit"
 "IU into FPOS(.,.,.,KF).  IERR = 1 on a read error."
 ;IMPLICIT NONE;
-;COMIN/CM_$SYNCHALC/;
+;COMIN/CM_$SYNCHALC,EGS-IO/; "EGS-IO for OUTPUT (i_log in library builds)"
 INTEGER IU,KF,IECHO,IERR,L,J,K,NUM,IOS;
 DOUBLE PRECISION XNEG,XPOS;
 CHARACTER*256 LINE;
