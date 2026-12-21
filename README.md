@@ -257,7 +257,8 @@ The scripts are in [`validation/`](validation/). "Primaries" means photons
 that reach isocentre unscattered: E = 1.25 MeV and direction pointing
 back to the source.
 
-1. **Compile**: clean, no Mortran or gfortran diagnostics.
+1. **Compile**: clean, no Mortran or gfortran diagnostics, for both `make`
+   (executable) and `make library` (shared library).
 2. **Geometry** (20M photons, electrons deposited locally):
    * The open area is x∈(−3.03, 3.01), y∈(−5.00, 5.00). The Python model
      gives ±3.03 and ±5.01.
