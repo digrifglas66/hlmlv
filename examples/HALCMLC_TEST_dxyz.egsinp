@@ -1,0 +1,63 @@
+SYNCHALC source for DOSXYZnrc (isource=9): asymmetric field x -3..+1, y -3..+5 at iso, phsp z=80
+AIR700ICRU
+0, 0, 0, 0, 0, 2, 0,  IWATCH ETC.
+1000000, 33, 97, 99.0, 0, 0, 0, 0,  NCASE ETC.
+0, 1, 25.0, -1.0, 0.0, -3.4, 3.4, -3.4, 3.4, 0.0,  IQIN, ISOURCE + OPTIONS
+0, MONOENERGETIC
+1.25000
+0, 0, 0.7, 0.01, 0, 1, 0.0,  0 , ECUT,PCUT,IREJCT,ESAVE
+0, 0, 0, 0, 0,  PHOTON FORCING
+1, 2,  SCORING INPUT
+0,0
+0,  DOSE COMPONENTS
+25.0, Z TO FRONT FACE
+*********** start of CM SYNCHALC with identifier MLC  ***********
+20.0, RMAX
+Halcyon-type dual-layer MLC (ILLUSTRATIVE DIMENSIONS - NOT VENDOR DATA)
+0, 0, 0, 2, ORIENT, MODE, IPOS, NLAY
+0.0, 100.0, ZFOC, ZISO
+29, 27.0, 7.7, NL, ZMN, ZTHICK  (layer 1 = proximal)
+1.0, -14.5, 0.01, 8.0, 20.0, WPRJ, YOFF, GAP, RTIP, LLEN
+28, 35.5, 7.7, NL, ZMN, ZTHICK  (layer 2 = distal)
+1.0, -14.0, 0.01, 8.0, 20.0, WPRJ, YOFF, GAP, RTIP, LLEN
+-0.5, -0.5, 8, proximal pairs 1-8 closed (under distal leaves)
+-5.0, 5.0, 13, proximal pairs 9-21 open: x from -5 to 5
+-0.5, -0.5, 8, proximal pairs 22-29 closed
+6.0, 6.0, 11, distal pairs 1-11 closed, junction hidden under proximal leaves
+-3.0, 1.0, 8, distal pairs 12-19 open: x from -3 to +1 (asymmetric on purpose)
+6.0, 6.0, 9, distal pairs 20-28 closed, junction hidden under proximal leaves
+0.7, 0.01, 0, 0, AIR: ECUT, PCUT, DOSE_ZONE, IREGION_TO_BIT
+0.7, 0.01, 0, 1, LAYER 1 LEAVES: ECUT, PCUT, DOSE_ZONE, IREGION_TO_BIT
+W700ICRU
+0.7, 0.01, 0, 2, LAYER 2 LEAVES: ECUT, PCUT, DOSE_ZONE, IREGION_TO_BIT
+W700ICRU
+*********** start of CM SLABS with identifier AIRGAP  ***********
+20.0, RMAX
+air down to the source plane for DOSXYZnrc (z=80)
+1, NSLABS
+43.21, ZMIN
+36.79, 0.7, 0.01, 0, 0, 0
+AIR700ICRU
+*********************end of all CMs*****************************
+ #########################
+ :Start MC Transport Parameter:
+
+ Global ECUT= 0.7
+ Global PCUT= 0.01
+ Global SMAX= 5
+ ESTEPE= 0.25
+ XIMAX= 0.5
+ Boundary crossing algorithm= PRESTA-I
+ Skin depth for BCA= 0
+ Electron-step algorithm= PRESTA-II
+ Spin effects= On
+ Brems angular sampling= Simple
+ Brems cross sections= BH
+ Bound Compton scattering= Off
+ Pair angular sampling= Simple
+ Photoelectron angular sampling= Off
+ Rayleigh scattering= Off
+ Atomic relaxations= Off
+
+ :Stop MC Transport Parameter:
+ #########################
