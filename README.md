@@ -217,7 +217,29 @@ an air slab down to z = 100 cm). It has two inputs:
   a quick check of the interpolation. Copy `sweep_gap.seq` to
   `$EGS_HOME/BEAM_HALCMLC_TEST/`.
 
-Both use `700icru` media (`W700ICRU` leaves). Real leaves are a tungsten
+### Water-phantom geometry check (DOSXYZnrc, `isource = 9`)
+
+`HALCMLC_water.egsinp` runs DOSXYZnrc with the BEAM model as a shared-library
+source. Its BEAM input is `HALCMLC_TEST_dxyz.egsinp`, which sets an asymmetric
+field of x −3..+1, y −3..+5 cm at isocentre. The field is asymmetric so that
+a flip or rotation shows up. Phase space is scored at z = 80 cm.
+
+The phantom is 20 × 20 × 20 cm of water at SSD 90 cm, with isocentre at a
+depth of 10 cm. Voxels are 0.25 cm laterally and 1 cm in depth.
+
+1. Build the shared library: `cd $EGS_HOME/BEAM_HALCMLC_TEST && make library`.
+2. Copy `HALCMLC_TEST_dxyz.egsinp` to `$EGS_HOME/BEAM_HALCMLC_TEST/`.
+3. Copy `HALCMLC_water.egsinp` to `$EGS_HOME/dosxyznrc/`.
+4. Run `dosxyznrc -i HALCMLC_water -p 700icru`.
+
+If your accelerator has a different name, change the
+`BEAM_HALCMLC_TEST,HALCMLC_TEST_dxyz,700icru` line. With 2 × 10⁶ histories the
+50 % edges at 9.5 cm depth were x −3.05 / +1.06 and y −3.00 / +5.00. The
+geometric projection is −2.99 / +1.00 and −2.99 / +4.98, so x and y are not
+swapped or mirrored. The x edges sit slightly wider because of the penumbra of
+the rounded leaf tips.
+
+All the examples use `700icru` media (`W700ICRU` leaves). Real leaves are a tungsten
 alloy, so make a PEGS4 medium for the actual composition and density.
 
 ---
